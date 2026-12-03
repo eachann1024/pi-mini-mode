@@ -10,9 +10,7 @@
 
 ## 演示视频
 
-https://github.com/user-attachments/assets/1ad90757-ecea-4901-afd8-f33a68176ae2
-
-https://github.com/user-attachments/assets/53c1bcd8-9f0b-42d7-a424-a407dcf666e8
+https://github.com/user-attachments/assets/52f8f8a9-a3a4-4fdd-a422-35c907d76709
 
 页脚画面中的数字来自脚本化的演示会话，价格为估算值，不是服务商账单。
 

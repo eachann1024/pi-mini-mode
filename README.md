@@ -10,7 +10,7 @@ An everyday refinement for [Pi](https://pi.dev), not just a footer. Preview imag
 
 ## Demo video
 
-https://github.com/user-attachments/assets/1ad90757-ecea-4901-afd8-f33a68176ae2
+https://github.com/user-attachments/assets/aa22a324-2427-4e4f-800d-1da72bcae582
 
 
 
