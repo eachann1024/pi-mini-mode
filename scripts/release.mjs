@@ -16,7 +16,7 @@ async function metadata(name) {
   }));
 }
 
-async function verifyRelease({name, version, head, shasum}) {
+async function verifyRelease({name, version, head, shasum, integrity}) {
     const tag = `v${version}`;
     let published;
     for (let attempt = 0; attempt < 4; attempt++) {
@@ -29,7 +29,7 @@ async function verifyRelease({name, version, head, shasum}) {
     const remote = git('ls-remote', 'origin', 'refs/heads/main').split('\t')[0];
     git('fetch', 'origin', 'main');
     git('merge-base', '--is-ancestor', head, remote);
-    if (record.dist.shasum !== shasum) throw new Error('Published package differs from the prepared package.');
+    if (integrity ? record.dist.integrity !== integrity : record.dist.shasum !== shasum) throw new Error('Published package differs from the prepared package.');
     const response = await fetch(record.dist.tarball, { redirect: 'error', signal: AbortSignal.timeout(30_000) });
     if (!response.ok) throw new Error(`Published tarball HTTP ${response.status}`);
     const bytes = Buffer.from(await response.arrayBuffer());
@@ -78,7 +78,7 @@ try {
     run('git', ['push', 'origin', 'HEAD:refs/heads/main']);
     if (!git('ls-remote', 'origin', 'refs/heads/main').startsWith(head + '\t')) throw new Error('Remote commit mismatch.');
     const expected = JSON.parse(run('npm', ['pack', '--dry-run', '--json', '--ignore-scripts'], true))[0];
-    const receipt = { name: manifest.name, version, head, shasum: expected.shasum };
+    const receipt = { name: manifest.name, version, head, integrity: expected.integrity };
     writeFileSync(receiptPath, JSON.stringify(receipt), { flag: 'wx' });
     run('npm', ['publish', '--access', 'public', `--registry=${registry}`]); // Never retry a publish.
     await verifyRelease(receipt);
