@@ -1,6 +1,4 @@
-import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
 
 const registry = 'https://registry.npmjs.org';
 
@@ -84,28 +82,13 @@ export function selectVersion(localVersion, metadata, gitHead) {
 }
 
 if (import.meta.main) {
-  const cwd = fileURLToPath(new URL('../', import.meta.url));
+  if (process.argv.length !== 3 || process.argv[2] !== '--check') throw new Error('Usage: node scripts/publish.mjs --check');
   const manifest = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
   if (typeof manifest.name !== 'string' || !manifest.name.trim()) throw new Error('Missing package name');
-  const checkOnly = process.argv.length === 3 && process.argv[2] === '--check';
-  if (process.argv.length > 2 && !checkOnly) throw new Error('Usage: node scripts/publish.mjs [--check]');
   const response = await fetch(`${registry}/${encodeURIComponent(manifest.name)}`, {
     redirect: 'error',
     signal: AbortSignal.timeout(30_000),
   });
-  const metadata = await registryMetadata(response);
-  if (checkOnly) {
-    assertPublishableVersion(manifest.version, metadata);
-    console.log(`Release version ${manifest.version} exceeds all published stable versions.`);
-  } else {
-    const gitHead = execFileSync('git', ['rev-parse', 'HEAD'], { cwd, encoding: 'utf8' }).trim();
-    if (Object.values(metadata?.versions ?? {}).some(version => version.gitHead === gitHead)) {
-      console.log(`Commit ${gitHead} is already published; skipping.`);
-    } else {
-      assertPublishableVersion(manifest.version, metadata);
-      const dirty = execFileSync('git', ['status', '--porcelain'], { cwd, encoding: 'utf8' }).trim();
-      if (dirty) throw new Error('Publish requires a clean checkout. Run npm run release after committing the completed task.');
-      execFileSync('npm', ['publish', '--access', 'public', '--provenance', `--registry=${registry}`], { cwd, stdio: 'inherit' });
-    }
-  }
+  assertPublishableVersion(manifest.version, await registryMetadata(response));
+  console.log(`Release version ${manifest.version} exceeds all published stable versions.`);
 }

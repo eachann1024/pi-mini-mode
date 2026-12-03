@@ -4,6 +4,7 @@ name: Release on push
 # 只改文档或 CI 的提交不在 paths 里，不会触发；距上次发布的标签源码没变也会跳过。
 # 版本号：package.json 比 npm 和标签里的最高版本都高（手动升过）就用它；否则末位 +1，发布后提交回 main。
 # 回写提交由 GITHUB_TOKEN 推送并带 [skip ci]，GitHub 不会因此再触发工作流，不会循环。
+# 发版排队执行，不中断进行中的一轮。推标签前发现 main 已前进：本轮跳过，并为最新 main 补触发一轮。
 on:
   push:
     branches: [main]
@@ -25,17 +26,19 @@ permissions:
 
 concurrency:
   group: npm-release-${{ github.repository }}
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 env:
   RELEASE_PATHS: extensions lib themes package.json package-lock.json
 
 jobs:
   release:
-    if: github.ref == 'refs/heads/main' && github.actor != 'github-actions[bot]'
+    # AI 自动合并和过时补触发由 GITHUB_TOKEN 发起 workflow_dispatch，需放行；其他机器人事件仍拦截。
+    if: github.ref == 'refs/heads/main' && (github.actor != 'github-actions[bot]' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     permissions:
+      actions: write
       contents: write
       id-token: write
     steps:
@@ -113,23 +116,38 @@ jobs:
           fi
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
       - name: Pack and tag the exact release source
+        id: tag
         if: steps.plan.outputs.action == 'publish'
         env:
+          GH_TOKEN: ${{ github.token }}
           VERSION: ${{ steps.plan.outputs.version }}
           SHA: ${{ steps.commit.outputs.sha }}
         run: |
           mkdir -p "$RUNNER_TEMP/release"
           npm pack --ignore-scripts --pack-destination "$RUNNER_TEMP/release"
+          # 动远端前确认本轮没过时：排队或重跑期间 main 可能已前进（含上一轮的版本回写）。
+          latest="$(git ls-remote --exit-code origin refs/heads/main)"
+          latest="${latest%%[[:space:]]*}"
+          if [ "$latest" != "$GITHUB_SHA" ]; then
+            echo "::notice::本轮提交 ${GITHUB_SHA} 已不是 origin/main 最新提交 ${latest}，跳过发布（未推标签、未发 npm、未回写）。"
+            if gh workflow run publish.yml --ref main; then
+              echo "已为最新 main 补触发一轮发版。"
+            else
+              echo "::warning::补触发发版失败，请在 Actions 里从 main 手动触发 Release on push。"
+            fi
+            exit 0
+          fi
           # 标签先于 npm 发布并固定在打包提交上：发布失败只会留下空号，重跑会跳过它，不会重复发布。
           git tag "v$VERSION" "$SHA"
           git push origin "refs/tags/v$VERSION"
+          echo "current=true" >> "$GITHUB_OUTPUT"
       - name: Publish to npm
-        if: steps.plan.outputs.action == 'publish'
+        if: steps.tag.outputs.current == 'true'
         env:
           NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
         run: npm publish "$RUNNER_TEMP"/release/*.tgz --access public
       - name: Commit version back to main
-        if: steps.plan.outputs.action == 'publish' && steps.plan.outputs.bumped == 'true'
+        if: steps.tag.outputs.current == 'true' && steps.plan.outputs.bumped == 'true'
         env:
           VERSION: ${{ steps.plan.outputs.version }}
         run: |
@@ -139,7 +157,7 @@ jobs:
           done
           echo "::warning::npm 已发布 $VERSION（标签已建），但版本号回写 main 失败；下次发布会在最高版本上继续 +1，不会重复。"
       - name: GitHub Release
-        if: steps.plan.outputs.action == 'publish'
+        if: steps.tag.outputs.current == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
           NAME: ${{ steps.plan.outputs.name }}

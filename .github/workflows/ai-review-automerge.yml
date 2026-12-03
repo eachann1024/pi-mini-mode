@@ -38,7 +38,7 @@ env:
   # 只有最后一段（文件名）匹配 *.pem、*.key、*.p12、id_rsa*。
   # 其他作者或 fork 没有豁免；受保护路径仍转人工。fork 不进入本工作流。
   # 仓库有其他部署配置（如自定义 deploy 脚本目录）就追加到这里
-  PROTECTED_PATHS: ".github/,.pr_agent.toml,.gemini/,.coderabbit.yaml,.greptile/,.env,secrets,credentials,*.pem,*.key,*.p12,id_rsa,deploy/,vercel.json,netlify.toml,fly.toml,wrangler.toml,render.yaml,Dockerfile,docker-compose,compose.yaml,compose.yml,Procfile,publish.mjs,release.sh"
+  PROTECTED_PATHS: ".github/,.pr_agent.toml,.gemini/,.coderabbit.yaml,.greptile/,.env,secrets,credentials,*.pem,*.key,*.p12,id_rsa,deploy/,vercel.json,netlify.toml,fly.toml,wrangler.toml,render.yaml,Dockerfile,docker-compose,compose.yaml,compose.yml,Procfile,publish.mjs"
   SECRET_PATHS: ".env,secrets,credentials,*.pem,*.key,*.p12,id_rsa"
 
 jobs:
@@ -171,7 +171,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 30
     permissions:
-      actions: read         # 下载同一运行里的审核 artifact
+      actions: write         # 下载审核 artifact；合并后触发发版
       contents: write        # 合并 + 删除分支
       pull-requests: write   # 打标签、评论
       issues: write

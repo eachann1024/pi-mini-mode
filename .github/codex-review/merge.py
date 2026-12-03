@@ -382,6 +382,20 @@ def main():
     )
     print("MERGED", repo, pr, sha)
 
+    # GITHUB_TOKEN 的合并不产生 push 事件，需显式触发发版；是否发包仍由 publish.yml 判断。
+    dispatch = subprocess.run(
+        ["gh", "workflow", "run", "publish.yml", "-R", repo, "--ref", "main"],
+        capture_output=True,
+        text=True,
+    )
+    if dispatch.returncode != 0:
+        print(
+            "::warning::PR 已合并，但触发发版失败，请在 Actions 里从 main 手动触发 Release on push："
+            + short(dispatch.stderr or dispatch.stdout, 300)
+        )
+    else:
+        print("release workflow dispatched on main")
+
 
 if __name__ == "__main__":
     main()

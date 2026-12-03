@@ -3,7 +3,7 @@
 ## 执行与发布
 
 - 不主动操作桌面。本地只加载仓库这份扩展（别和 npm 版同时装），改完在 Pi 执行 `/reload`；终端功能在 Pi 验收，浏览器只用于验收 `/pi-mini-mode-settings`。
-- 推送 `extensions/`、`lib/`、`themes/` 或 `package.json` 后，`publish.yml` 自动发 npm 和 GitHub Release。失败时先看 Actions 和 npm 版本，修真实原因并补齐失败步骤；只改工作流时从 `main` 手动触发。
+- 发版只走 CI，没有本地发版命令：推送 `main` 后若 `extensions/`、`lib/`、`themes/` 或 `package.json` 有变化，`publish.yml` 自动发 npm 和 GitHub Release。失败时先看 Actions 和 npm 版本，修真实原因并补齐失败步骤；只改工作流时从 `main` 手动触发。
 
 ## 提交与推送
 

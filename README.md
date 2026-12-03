@@ -219,6 +219,8 @@ The direct development dependency on `@earendil-works/pi-server` is required by 
 <details>
 <summary><strong>Publishing</strong></summary>
 
+Releases are made only by CI; there is no local release command. Push to main and CI publishes.
+
 Every push to main (including merged PRs) that changes `extensions/`, `lib/`, `themes/`, package.json or the lockfile publishes automatically via `.github/workflows/publish.yml`: a package.json version above the highest published npm version is used as is; otherwise the patch number of the highest published version is incremented, the package is published to npm, the version is committed back to main with `[skip ci]`, and a matching tag and GitHub Release are created. Docs-only or CI-only changes do not publish, and a version is never published twice. The Pi package gallery discovers the package from npm.
 
 npm authentication prefers a Trusted Publisher (OIDC) bound to this repository and `publish.yml`; a repository secret `NPM_TOKEN` also works.

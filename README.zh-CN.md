@@ -209,6 +209,8 @@ npm run check:syntax
 <details>
 <summary><strong>发布</strong></summary>
 
+发版只走 CI，没有本地发版命令：推送 main 后由 CI 自动发版。
+
 推到 main（含 PR 合并）且 `extensions/`、`lib/`、`themes/`、package.json 或 lockfile 有变化时，`.github/workflows/publish.yml` 自动发布：package.json 版本高于 npm 已发布的最高版本就用它，否则在最高版本上末位 +1，发布 npm 后把版本号以 `[skip ci]` 提交回 main，并创建同名标签和 GitHub Release。只改文档或 CI 不发布；同一版本不会重复发布。Pi 插件目录从 npm 收录，无需另外上传。
 
 npm 认证优先使用指向本仓库 `publish.yml` 的 Trusted Publisher（OIDC）；也可配置仓库 Secret `NPM_TOKEN`。
