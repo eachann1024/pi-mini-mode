@@ -16,6 +16,7 @@ import { statusLine } from "../lib/footer-line.ts";
 import { contentText, minimalTurnsFromBranch, processText, pushProcess, skillNames, type MinimalTurn } from "../lib/minimal-turns.ts";
 import { minimalOutputComponent } from "../lib/minimal-output.ts";
 import { createThinkingStream } from "../lib/thinking-stream.ts";
+import { stripTerminalText } from "../lib/terminal-text.ts";
 import { PACKAGE_VERSION, isNewerVersion } from "../lib/update-banner.ts";
 
 // Preserve the existing module entry points for consumers and focused checks.
@@ -202,7 +203,7 @@ export default function (pi: ExtensionAPI) {
       const dimPrefix = theme.fg("dim", "\u0000").split("\u0000")[0];
       // Startup model diagnostics are reprinted into the resource header by /new and /reload.
       // Read the live predicate on every frame: the header is replaced after this factory returns.
-      const hideStartupLine = (line: string) => line.replace(/\x1b\[[0-9;]*m/g, "").includes("No models match pattern");
+      const hideStartupLine = (line: string) => stripTerminalText(line).includes("No models match pattern");
       // Transcript hover wrappers must surround the compact widget handlers;
       // unmount in reverse order so neither adapter resurrects stale handlers.
       restoreAgentWidgets = attachAgentWidgets(tui, theme, () => subAgentsExpanded, undefined, true, () => uiLanguage(settings));

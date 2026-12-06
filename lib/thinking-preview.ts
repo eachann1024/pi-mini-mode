@@ -1,5 +1,5 @@
 import { Text, visibleWidth } from "@earendil-works/pi-tui";
-import { stripVTControlCharacters } from "node:util";
+import { stripTerminalText } from "./terminal-text.ts";
 
 const words = new Intl.Segmenter(undefined, { granularity: "word" });
 const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
@@ -7,7 +7,7 @@ const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
 /** Live previews follow the tail to fill maxRows stably; completed previews retain the beginning of the first paragraph. */
 export function thinkingPreview(source: string, columns: number, maxRows = 1, live = false): string {
   if (columns <= 0 || maxRows <= 0) return "";
-  const paragraphs = stripVTControlCharacters(source).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, " ")
+  const paragraphs = stripTerminalText(source).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, " ")
     .split(/\n+/).map(line => line.replace(/\s+/g, " ").trim()).filter(Boolean);
   if (!paragraphs.length) return "";
   // Completed previews show only the first paragraph to keep multi-paragraph details collapsed.

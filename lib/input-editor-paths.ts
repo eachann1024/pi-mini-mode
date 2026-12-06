@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { CURSOR_MARKER, getOsc8LinkAtColumn, sliceByColumn, stripTerminalSequences, visibleWidth, type EditorComponent } from "@earendil-works/pi-tui";
 import { inputCapabilities, linkRenderedPath, localPath, webPaths } from "./file-links.ts";
 import { imagePathsInLine, type ImagePathMatch } from "./input-image-paths.ts";
+import { stripOsc8 } from "./terminal-text.ts";
 
 // ponytail: Pi 0.85 editor layout mapping; unknown editors use visible-line matching.
 export function editorImagePaths(editor: EditorComponent, text: string): ImagePathMatch[] {
@@ -42,7 +43,7 @@ export function hideImageLabels(line: string, labels: Set<string>, theme: Extens
     const part = sliceByColumn(clean, start, length, true);
     if (getOsc8LinkAtColumn(clean, start)) return part;
     return part.replace(/^(?:\x1b\[[0-?]*[ -/]*[@-~]|\x1b[\]_][^\x07\x1b]*(?:\x07|\x1b\\))*/,
-      leading => leading.replace(/\x1b\]8;[^\x07\x1b]*(?:\x07|\x1b\\)/g, ""));
+      leading => stripOsc8(leading));
   };
   const textSpan = (start: number, end: number) => {
     if (cursorCol < start || cursorCol >= end) return textSlice(start, end - start);

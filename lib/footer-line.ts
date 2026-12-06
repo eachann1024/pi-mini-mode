@@ -1,7 +1,7 @@
 import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth } from "@earendil-works/pi-tui";
 import { basename } from "node:path";
-import { stripVTControlCharacters } from "node:util";
+import { stripTerminalText } from "./terminal-text.ts";
 import { COPY, type MiniLensSettings } from "./settings.ts";
 import { cacheHit, finiteNumber, formatSpeed, formatTokens, formatUsd, speedColor, type CacheWaste, type SessionUsage } from "./usage.ts";
 
@@ -13,7 +13,7 @@ const PLAN_BG = "250;204;21";
 const PLAN_FG = "19;18;23";
 
 function plannotatorStatusText(text: string | undefined): string {
-  return stripVTControlCharacters(text ?? "").replace(/\s+/g, " ").trim();
+  return stripTerminalText(text ?? "").replace(/\s+/g, " ").trim();
 }
 
 /** Exact plannotator planning label from @plannotator/pi-extension (`⏸ plan`). */
@@ -121,7 +121,7 @@ export function statusLine(
   const branchOnly = settings["pi-mini-mode-branch-show"];
   const branchSetting = branchOnly ? "pi-mini-mode-branch-show" : "pi-mini-mode-project-branch-show";
   const branchText = gitBranch && settings[branchSetting]
-    ? stripVTControlCharacters(branchOnly ? gitBranch : `${basename(ctx.cwd)}(${gitBranch})`).replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
+    ? stripTerminalText(branchOnly ? gitBranch : `${basename(ctx.cwd)}(${gitBranch})`).replace(/[\x00-\x1f\x7f-\x9f]/g, "") : "";
 
   if (settings.footerOrder) {
     const values: Record<string, string> = {
@@ -169,7 +169,7 @@ export function statusLine(
     mcpText && field("pi-mini-mode-mcp-show", "muted", mcpText),
   ].filter((part): part is string => Boolean(part));
   const unstyledLeft = [
-    planTag && stripVTControlCharacters(planTag),
+    planTag && stripTerminalText(planTag),
     !branchOnly && branchText,
     settings["pi-mini-mode-model-show"] && model,
     settings["pi-mini-mode-thinking-show"] && thinking,
