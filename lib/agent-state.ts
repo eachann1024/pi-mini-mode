@@ -1,6 +1,7 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { LruCache } from "./lru-cache.ts";
 import { addUsage, EMPTY_USAGE, finiteNumber, type SessionUsage, type UsageLike } from "./usage.ts";
 
 export const plain = (text: string) => text.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim();
@@ -47,7 +48,8 @@ function entryTimestampMs(entry: { timestamp?: unknown }, message?: { timestamp?
 }
 
 /** Recover the child's own prose and raw tool inputs from its session, never from activity previews. */
-const childSessionCache = new Map<string, ChildSessionInfo>();
+const CHILD_SESSION_CACHE_MAX = 256;
+const childSessionCache = new LruCache<string, ChildSessionInfo>(CHILD_SESSION_CACHE_MAX);
 const singleLine = (value: string) => plain(value).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ");
 export function childSessionData(sessionFile: unknown): ChildSessionInfo | undefined {
   if (typeof sessionFile !== "string") return undefined;
@@ -227,7 +229,7 @@ export function readAgentStatuses(sessionId: string, root = process.env.PI_SUBAG
 const RUN_ID_PATTERN = /\b([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\b/gi;
 const STRING_RUN_CACHE_LIMIT = 256;
 const STRING_RUN_CACHE_MAX_LENGTH = 128;
-const stringRunCache = new Map<string, string | null>();
+const stringRunCache = new LruCache<string, string | null>(STRING_RUN_CACHE_LIMIT);
 type SourceSnap = { ref: unknown; text?: string };
 type CallSnap = { id: SourceSnap; output: SourceSnap; task: SourceSnap; action: SourceSnap; callId?: string; runIds: string[] };
 const callSnaps = new WeakMap<object, CallSnap>();
@@ -266,18 +268,8 @@ function firstRunId(text: string): string | null {
 function cachedStringRunId(item: string): string | null {
   if (item.length > STRING_RUN_CACHE_MAX_LENGTH) return firstRunId(item);
   const cached = stringRunCache.get(item);
-  if (cached !== undefined) {
-    stringRunCache.delete(item);
-    stringRunCache.set(item, cached);
-    return cached;
-  }
-  const found = firstRunId(item);
-  stringRunCache.set(item, found);
-  if (stringRunCache.size > STRING_RUN_CACHE_LIMIT) {
-    const oldest = stringRunCache.keys().next().value;
-    if (oldest !== undefined) stringRunCache.delete(oldest);
-  }
-  return found;
+  if (cached !== undefined) return cached;
+  return stringRunCache.set(item, firstRunId(item));
 }
 function callSnap(item: object): CallSnap {
   const call = item as Record<string, unknown>;

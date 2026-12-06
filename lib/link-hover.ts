@@ -1,4 +1,5 @@
 import { sliceByColumn, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
+import { LruCache } from "./lru-cache.ts";
 
 /** OSC 8 identifies targets; standard mouse events and SGR supply hover feedback.
  * Cmd is not a modifier in SGR mouse reports. The terminal owns Cmd underlining;
@@ -7,7 +8,7 @@ import { sliceByColumn, visibleWidth, type TuiMouseEvent } from "@earendil-works
 const LINK_CACHE_MAX = 2000;
 const LINK_CACHE_MAX_SOURCE = 16384;
 const NO_LINKS: readonly LinkSpan[] = [];
-const linkSpans = new Map<string, LinkSpan[]>();
+const linkSpans = new LruCache<string, LinkSpan[]>(LINK_CACHE_MAX);
 
 interface LinkSpan {
   start: number;
@@ -73,18 +74,8 @@ function linksFor(line: string): readonly LinkSpan[] {
   if (!line.includes("\x1b]8;")) return NO_LINKS;
   if (line.length > LINK_CACHE_MAX_SOURCE) return parseLinkSpans(line);
   const cached = linkSpans.get(line);
-  if (cached) {
-    linkSpans.delete(line);
-    linkSpans.set(line, cached);
-    return cached;
-  }
-  const parsed = parseLinkSpans(line);
-  if (linkSpans.size >= LINK_CACHE_MAX) {
-    const first = linkSpans.keys().next().value;
-    if (first !== undefined) linkSpans.delete(first);
-  }
-  linkSpans.set(line, parsed);
-  return parsed;
+  if (cached) return cached;
+  return linkSpans.set(line, parseLinkSpans(line));
 }
 
 function spanAt(spans: readonly LinkSpan[], column: number): LinkSpan | undefined {

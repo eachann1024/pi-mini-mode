@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join, resolve } from "node:path";
 import { childSessionData, plain } from "./agent-state.ts";
 import type { AgentCall } from "./agent-render.ts";
+import { LruCache } from "./lru-cache.ts";
 
 export interface PrintInvocation {
   prompt: string;
@@ -262,13 +263,17 @@ function isPiBinary(token: string): boolean {
   return token === "pi" || /(?:^|[/\\])pi$/.test(token);
 }
 
-const parsePrintCache = new Map<string, PrintInvocation[]>();
-const isPrintCallCache = new Map<string, boolean>();
 const PRINT_CACHE_MAX = 800;
+const parsePrintCache = new LruCache<string, PrintInvocation[]>(PRINT_CACHE_MAX);
+const isPrintCallCache = new LruCache<string, boolean>(PRINT_CACHE_MAX);
+const locatedBySegment = new LruCache<string, string>(PRINT_CACHE_MAX);
+const lastScanBySegment = new LruCache<string, { at: number; terminalScanned: boolean }>(PRINT_CACHE_MAX);
 
 export function clearPrintAgentCaches(): void {
   parsePrintCache.clear();
   isPrintCallCache.clear();
+  locatedBySegment.clear();
+  lastScanBySegment.clear();
 }
 
 function parsePrintInvocationsUncached(command: string, baseCwd?: string): PrintInvocation[] {
@@ -447,13 +452,7 @@ export function parsePrintInvocations(command: string, baseCwd?: string): PrintI
   const key = `${baseCwd ?? ""}|${command}`;
   const hit = parsePrintCache.get(key);
   if (hit !== undefined) return hit;
-  const result = parsePrintInvocationsUncached(command, baseCwd);
-  if (parsePrintCache.size >= PRINT_CACHE_MAX) {
-    const first = parsePrintCache.keys().next().value;
-    if (first !== undefined) parsePrintCache.delete(first);
-  }
-  parsePrintCache.set(key, result);
-  return result;
+  return parsePrintCache.set(key, parsePrintInvocationsUncached(command, baseCwd));
 }
 
 const singleLine = (value: string) => plain(value).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
@@ -521,9 +520,6 @@ function promptMatches(userText: string | undefined, prompt: string): boolean {
   const prefixLen = Math.min(normPrompt.length, 64);
   return normUser.startsWith(normPrompt.slice(0, prefixLen)) || normPrompt.startsWith(normUser.slice(0, Math.min(normUser.length, 64)));
 }
-
-const locatedBySegment = new Map<string, string>();
-const lastScanBySegment = new Map<string, { at: number; terminalScanned: boolean }>();
 
 export function defaultSessionDirForCwd(cwd: string, env?: Record<string, string>): string {
   const resolvedCwd = resolve(expandTilde(cwd));
@@ -637,13 +633,7 @@ export function isPrintAgentCall(call: Pick<AgentCall, "name" | "tool" | "task">
   if (typeof cmd !== "string" || !cmd) return false;
   const hit = isPrintCallCache.get(cmd);
   if (hit !== undefined) return hit;
-  const result = parsePrintInvocations(cmd).length > 0;
-  if (isPrintCallCache.size >= PRINT_CACHE_MAX) {
-    const first = isPrintCallCache.keys().next().value;
-    if (first !== undefined) isPrintCallCache.delete(first);
-  }
-  isPrintCallCache.set(cmd, result);
-  return result;
+  return isPrintCallCache.set(cmd, parsePrintInvocations(cmd).length > 0);
 }
 
 const GENERIC_CALL_OUTPUT = /^(?:Call (?:returned|failed) \([^)]*\)|Tool (?:completed|failed) \([^)]*\))$/;

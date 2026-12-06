@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { dirname, isAbsolute, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Marked, getCapabilities, sliceByColumn, stripTerminalSequences, visibleWidth } from "@earendil-works/pi-tui";
+import { LruCache } from "./lru-cache.ts";
 
 const linkParser = new Marked();
 export function webPaths(text: string) {
@@ -65,8 +66,8 @@ export function filePaths(text: string) {
 // BEL survives Markdown's backslash-escape parsing, unlike the ST terminator.
 export const fileLink = (text: string, path: string, underline = true) => `\x1b]8;;${pathToFileURL(path).href}\x07${underline ? `\x1b[4m${text}\x1b[24m` : text}\x1b]8;;\x07`;
 
-const linkToolFilesCache = new Map<string, string>();
 const FILE_LINK_CACHE_MAX = 800;
+const linkToolFilesCache = new LruCache<string, string>(FILE_LINK_CACHE_MAX);
 
 export function clearFileLinkCaches(): void {
   linkToolFilesCache.clear();
@@ -99,12 +100,7 @@ export function linkToolFiles(text: string, cwd: string, compact: boolean): stri
     }
     return result + shorten(part.slice(offset));
   }).join("");
-  if (linkToolFilesCache.size >= FILE_LINK_CACHE_MAX) {
-    const first = linkToolFilesCache.keys().next().value;
-    if (first !== undefined) linkToolFilesCache.delete(first);
-  }
-  linkToolFilesCache.set(cacheKey, out);
-  return out;
+  return linkToolFilesCache.set(cacheKey, out);
 }
 
 /** Display-only: normalize local targets without changing persisted messages or remote URLs. */
