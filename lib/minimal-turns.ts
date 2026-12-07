@@ -1,6 +1,6 @@
 import { agentCall, type AgentCall } from "./agent-view.ts";
 import { addUsage, EMPTY_USAGE, type SessionUsage, type UsageLike } from "./usage.ts";
-import { stripVTControlCharacters } from "node:util";
+import { stripTerminalText } from "./terminal-text.ts";
 
 export interface MinimalTurn {
   question: string;
@@ -109,7 +109,7 @@ export function pushProcess(turn: MinimalTurn | undefined, kind: string, value: 
 
 export function thinkingText(item: Record<string, unknown>): string {
   const readable = (value: unknown) => typeof value === "string"
-    ? stripVTControlCharacters(value).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim() : "";
+    ? stripTerminalText(value).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "").trim() : "";
   const body = readable(item.thinking) || readable(item.text);
   if (body) return body;
   // Recover only the explicitly readable summary. Encrypted/signature data is never prose.

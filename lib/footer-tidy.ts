@@ -1,5 +1,7 @@
 /** Hide noisy footer statuses (LSP / @build / sandbox / write path, etc.). */
 
+import { stripTerminalText } from "./terminal-text.ts";
+
 type StatusUi = {
   setStatus(key: string, text: string | undefined): void;
 };
@@ -14,12 +16,8 @@ type ExtensionAPILike = {
 
 const HIDDEN_KEYS = ["pi-lens-lsp", "@build", "build", "sandbox"] as const;
 
-function stripAnsi(text: string): string {
-  return String(text || "").replace(/\x1b\[[0-9;]*m/g, "");
-}
-
 function tidyText(text: string): string {
-  return stripAnsi(text)
+  return stripTerminalText(String(text || ""))
     .replace(/[\r\n\t]/g, " ")
     .replace(/^[ \t·•|●○]+/g, "")
     .replace(/[ \t·•|●○]+$/g, "")
@@ -49,7 +47,7 @@ function wrapSetStatus(ctx: ExtensionCtx): StatusUi["setStatus"] {
       orig(key, undefined);
       return;
     }
-    const visible = stripAnsi(text).replace(/[\r\n\t]/g, " ");
+    const visible = stripTerminalText(text).replace(/[\r\n\t]/g, " ");
     if (/^[ \t·•|●○]+/.test(visible) || /[ \t·•|●○]+$/.test(visible)) {
       orig(key, tidyText(text) || undefined);
       return;

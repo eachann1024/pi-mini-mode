@@ -2,6 +2,7 @@ import type { ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { truncateToWidth, visibleWidth, wrapTextWithAnsi } from "@earendil-works/pi-tui";
 import { readFileSync } from "node:fs";
 import type { UiLanguage } from "./settings.ts";
+import { stripOsc8 } from "./terminal-text.ts";
 
 export const UPDATE_RELEASE_DATE = "2026-11-17";
 const MIN_BANNER_VERSION = "2.0.19";
@@ -238,10 +239,6 @@ export function formatGitHubReleaseNotes(version: string = PACKAGE_VERSION, prev
     sections.push(lines.join("\n").trimEnd());
   }
   return sections.join("\n\n---\n\n") + "\n";
-}
-
-function stripOsc8(text: string): string {
-  return text.replace(/\x1b\]8;;[^\x07]*\x07/g, "");
 }
 
 function widthOf(text: string): number {

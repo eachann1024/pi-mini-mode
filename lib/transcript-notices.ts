@@ -1,8 +1,8 @@
-import { stripVTControlCharacters } from "node:util";
 import type { UiLanguage } from "./settings.ts";
+import { stripTerminalText } from "./terminal-text.ts";
 
 export const record = (value: unknown): Record<string, unknown> | undefined => value && typeof value === "object" && !Array.isArray(value) ? value as Record<string, unknown> : undefined;
-export const clean = (text: string) => stripVTControlCharacters(text).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
+export const clean = (text: string) => stripTerminalText(text).replace(/[\x00-\x1f\x7f]/g, " ").replace(/\s+/g, " ").trim();
 export const isSupervisorReply = (message: unknown) => record(message)?.customType === "subagent_supervisor_reply";
 
 const NOTICE_COPY: Record<UiLanguage, {
@@ -105,7 +105,7 @@ export function extractNoticeBody(message: unknown, lang: UiLanguage = "zh"): st
           ? details.message
           : undefined;
     if (body) {
-      let cleanBody = stripVTControlCharacters(body).replace(/^UPDATE:\s*/i, "").trim();
+      let cleanBody = stripTerminalText(body).replace(/^UPDATE:\s*/i, "").trim();
       const failureReason = typeof event?.reason === "string" && ["tool_failures", "completion_guard"].includes(event.reason)
         ? event.reason === "tool_failures" ? copy.toolFailures : copy.completionGuard
         : undefined;
@@ -117,7 +117,7 @@ export function extractNoticeBody(message: unknown, lang: UiLanguage = "zh"): st
   }
   const raw = typeof item.content === "string" ? item.content : "";
   if (raw) {
-    const filtered = stripVTControlCharacters(raw)
+    const filtered = stripTerminalText(raw)
       .split(/\r?\n/)
       .map(line => line.trim())
       .filter(line => line
@@ -158,7 +158,7 @@ export function supervisorNotice(message: unknown, lang: UiLanguage = "zh") {
       state: copy.internalState,
       color: "muted" as const,
       summary: copy.internalSummary,
-      body: stripVTControlCharacters(data.message).trim(),
+      body: stripTerminalText(data.message).trim(),
     };
   }
   if (item?.type === "custom") return;
@@ -279,7 +279,7 @@ export function supervisorNoticeBody(message: unknown, lang: UiLanguage = "zh"):
 
 /** Pi writes one warning line per miss (`Cache miss…: N tokens re-billed`). */
 export function cacheMissLine(text: string): { label: string; tokens: number } | undefined {
-  const plain = stripVTControlCharacters(text).replace(/\s+/g, " ").trim();
+  const plain = stripTerminalText(text).replace(/\s+/g, " ").trim();
   const match = plain.match(/^(Cache miss\b.*?):\s*([\d,.]+)\s*([kKmM])?\s*tokens re-billed\b/);
   if (!match) return;
   const scale = match[3]?.toLowerCase() === "m" ? 1_000_000 : match[3]?.toLowerCase() === "k" ? 1_000 : 1;
