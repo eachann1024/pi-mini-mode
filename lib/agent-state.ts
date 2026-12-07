@@ -1,9 +1,10 @@
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { tmpdir } from "node:os";
+import { stripTerminalText } from "./terminal-text.ts";
 import { addUsage, EMPTY_USAGE, finiteNumber, type SessionUsage, type UsageLike } from "./usage.ts";
 
-export const plain = (text: string) => text.replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g, "").replace(/\x1b\[[0-?]*[ -/]*[@-~]/g, "").trim();
+export const plain = (text: string) => stripTerminalText(text).trim();
 
 /** Child gate JSON is for the runtime, not the transcript. */
 export function stripAcceptanceReport(output: string): string {

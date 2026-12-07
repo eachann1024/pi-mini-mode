@@ -1,6 +1,5 @@
 import { getMarkdownTheme, type ExtensionContext } from "@earendil-works/pi-coding-agent";
 import { Text, truncateToWidth, visibleWidth, type TuiMouseEvent } from "@earendil-works/pi-tui";
-import { stripVTControlCharacters } from "node:util";
 import { agentCallDisplay, agentChildren, childSessionData, isAgentTool, isPrintAgentCall, liveAgentView, printAgentStatuses, runningGlyph, type AgentCall } from "./agent-view.ts";
 import { assistantImageSpans, clearAssistantImageCaches, createAssistantImages, imagePlaceholders } from "./assistant-images.ts";
 import { clearFileLinkCaches, linkToolFiles } from "./file-links.ts";
@@ -10,6 +9,7 @@ import { minimalSurface, paintExpandedHeading } from "./minimal-theme.ts";
 import { formatElapsed, formatThinkingElapsed, formatToolElapsed, piLoopSummary, type MinimalTurn } from "./minimal-turns.ts";
 import { clearPrintAgentCaches } from "./print-agent.ts";
 import { DEFAULT_SETTINGS, type UiLanguage } from "./settings.ts";
+import { stripTerminalText } from "./terminal-text.ts";
 import { thinkingPreview } from "./thinking-preview.ts";
 import type { NoticeRows, TurnNotices } from "./transcript-adapter.ts";
 import { renderUpdateBanner } from "./update-banner.ts";
@@ -606,7 +606,7 @@ export function minimalOutputComponent(theme: ExtensionContext["ui"]["theme"], g
             const title = entry.title;
             const text = title.split(/\r?\n/).find(line => line.trim())?.replace(/\s+/g, " ").trim() ?? "";
             const split = text.indexOf(" ");
-            const noThinkingBody = entry.thinking && !stripVTControlCharacters(entry.detail).trim();
+            const noThinkingBody = entry.thinking && !stripTerminalText(entry.detail).trim();
             const label = split < 0 ? text : text.slice(0, split);
             const body = split < 0 ? "" : text.slice(split + 1);
             const activeThinking = !!entry.activeThinking;
@@ -669,11 +669,11 @@ export function minimalOutputComponent(theme: ExtensionContext["ui"]["theme"], g
             if (open && call && call.id === pinnedToolId) turnPinnedTool = { id: call.id, y: turnLines.length - 1, line: turnLines.at(-1)! };
             if (open && call) {
               // ponytail: saved text only; native view retains images, args and custom renderers.
-              const output = stripVTControlCharacters(call.output ?? "").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+              const output = stripTerminalText(call.output ?? "").replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
               const rail = width > 5 ? (last ? "     " : theme.fg("accent", "│    ")) : "";
               const detailWidth = Math.max(1, width - visibleWidth(rail));
               if (call.task && (/\r|\n/.test(call.task) || visibleWidth(call.task) > width - visibleWidth(prefix))) {
-                const input = stripVTControlCharacters(call.task).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
+                const input = stripTerminalText(call.task).replace(/\r\n?/g, "\n").replace(/[\x00-\x08\x0b-\x1f\x7f]/g, "");
                 turnLines.push(...new Text(`${copy.inputLabel}\n${input}`, 0, 0).render(detailWidth).map(line => truncateToWidth(rail + theme.fg("muted", line), width, "")));
                 turnLines.push(truncateToWidth(rail + theme.fg("muted", copy.outputLabel), width, ""));
               }
