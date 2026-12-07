@@ -4,6 +4,7 @@ import { agentCallDisplay, agentChildren, childSessionData, isAgentTool, isPrint
 import { assistantImageSpans, clearAssistantImageCaches, createAssistantImages, imagePlaceholders } from "./assistant-images.ts";
 import { clearFileLinkCaches, linkToolFiles } from "./file-links.ts";
 import { createLinkHover } from "./link-hover.ts";
+import { LruCache } from "./lru-cache.ts";
 import { diagramMarkdown, isFencedMarkdown, renderMinimalMarkdown } from "./minimal-markdown.ts";
 import { minimalSurface, paintExpandedHeading } from "./minimal-theme.ts";
 import { formatElapsed, formatThinkingElapsed, formatToolElapsed, piLoopSummary, type MinimalTurn } from "./minimal-turns.ts";
@@ -51,18 +52,6 @@ const MINIMAL_COPY = {
 } as const;
 
 const LRU_MAX = 800;
-function lruGet<K, V>(map: Map<K, V>, key: K): V | undefined {
-  return map.get(key);
-}
-function lruSet<K, V>(map: Map<K, V>, key: K, val: V, max = LRU_MAX): V {
-  if (map.has(key)) map.delete(key);
-  else if (map.size >= max) {
-    const first = map.keys().next().value;
-    if (first !== undefined) map.delete(first);
-  }
-  map.set(key, val);
-  return val;
-}
 
 function keysEqual(a: readonly unknown[], b: readonly unknown[]): boolean {
   if (a.length !== b.length) return false;
@@ -127,39 +116,39 @@ export interface MinimalOutputOptions {
 
 export function minimalOutputComponent(theme: ExtensionContext["ui"]["theme"], getTurns: () => MinimalTurn[], isExpanded: () => boolean = () => false, showUsage: () => boolean = () => true, subAgentsExpanded: () => boolean = () => false, agentDeadlines = new Map<string, number>(), transformText: (text: string) => string = text => text, imageOptions?: MinimalOutputOptions, getRecordLimit: () => number = () => DEFAULT_SETTINGS["pi-mini-mode-minimal-record-limit"], getLanguage: () => UiLanguage = () => "zh", getUpdateBanner?: () => UpdateBannerState | undefined) {
   const resolveUpdateBanner = getUpdateBanner ?? imageOptions?.updateBanner;
-  const markdownCache = new Map<string, string[]>();
-  const assistantMdCache = new Map<string, string[]>();
-  const callDisplayCache = new Map<string, { tool?: string; name: string; action?: string; state: string; task: string; output?: string; value: { summary: string; detail: string } }>();
+  const markdownCache = new LruCache<string, string[]>(LRU_MAX);
+  const assistantMdCache = new LruCache<string, string[]>(LRU_MAX);
+  const callDisplayCache = new LruCache<string, { tool?: string; name: string; action?: string; state: string; task: string; output?: string; value: { summary: string; detail: string } }>(LRU_MAX);
   const turnCache = new Map<number, { key: readonly unknown[]; value: TurnRenderResult }>();
   const placeholderText = (text: string) => imageOptions ? imagePlaceholders(text, imageOptions.cwd()) : text;
   const markdown = (text: string, width: number, process = false): string[] => {
     const key = `${process ? 1 : 0}|${width}|${text}`;
-    const hit = lruGet(markdownCache, key);
+    const hit = markdownCache.get(key);
     if (hit !== undefined) return [...hit];
     const rows = renderMinimalMarkdown(text, width, getMarkdownTheme(), theme.getBgAnsi?.("userMessageBg") ?? "",
       { color: (value) => theme.fg(process ? "muted" : "text", value) }, (source, available) => transformText(placeholderText(diagramMarkdown(source, available))));
-    lruSet(markdownCache, key, rows);
+    markdownCache.set(key, rows);
     return [...rows];
   };
   const thinkingMarkdown = (text: string, width: number, color: "error" | "accent" | "muted", previewRows: number): string[] => {
     const key = `t:${color}|${width}|${previewRows}|${text}`;
-    const hit = lruGet(markdownCache, key);
+    const hit = markdownCache.get(key);
     if (hit !== undefined) return [...hit];
     const rows = renderMinimalMarkdown(text, width, getMarkdownTheme(), theme.getBgAnsi?.("userMessageBg") ?? "",
       { color: value => theme.fg(color, value) }, (source, avail) => transformText(placeholderText(diagramMarkdown(source, avail))))
       .slice(0, previewRows);
-    lruSet(markdownCache, key, rows);
+    markdownCache.set(key, rows);
     return [...rows];
   };
   const assistantImages = imageOptions && createAssistantImages(imageOptions.cwd, () => { turnCache.clear(); imageOptions.requestRender(); }, imageOptions.write);
   const assistantMarkdown = (text: string, width: number, owner: string): string[] => {
     if (!assistantImages) return markdown(text, width);
     const key = `${width}|${text}`;
-    const hit = lruGet(assistantMdCache, key);
+    const hit = assistantMdCache.get(key);
     if (hit !== undefined) return [...hit];
     if (!assistantImageSpans(text, imageOptions!.cwd()).length) {
       const rows = markdown(text, width);
-      lruSet(assistantMdCache, key, rows);
+      assistantMdCache.set(key, rows);
       return [...rows];
     }
     return assistantImages.render(text, width, markdown, owner);
@@ -170,13 +159,14 @@ export function minimalOutputComponent(theme: ExtensionContext["ui"]["theme"], g
       return hit.value;
     }
     const value = agentCallDisplay(call);
-    lruSet(callDisplayCache, call.id, { tool: call.tool, name: call.name, action: call.action, state: call.state, task: call.task, output: call.output, value });
+    callDisplayCache.set(call.id, { tool: call.tool, name: call.name, action: call.action, state: call.state, task: call.task, output: call.output, value });
     return value;
   };
   const clearAllCaches = () => {
     markdownCache.clear();
     assistantMdCache.clear();
     callDisplayCache.clear();
+    thinkingPreviews.clear();
     turnCache.clear();
     clearAssistantImageCaches();
     clearFileLinkCaches();
@@ -194,7 +184,7 @@ export function minimalOutputComponent(theme: ExtensionContext["ui"]["theme"], g
   const expandedSubagents = new Set<string>();
   const expandedTools = new Set<string>();
   const expandedThinking = new Set<string>();
-  const thinkingPreviews = new Map<string, { text: string; source: string; width: number; rows: number; live: boolean }>();
+  const thinkingPreviews = new LruCache<string, { text: string; source: string; width: number; rows: number; live: boolean }>(LRU_MAX);
   const agentModes = new Map<number, "all" | "preview">();
   const runningTurns = new Set<number>();
   let pinnedToolId: string | undefined;

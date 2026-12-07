@@ -4,13 +4,14 @@ import { existsSync } from "node:fs";
 import { fileLink, localPath } from "./file-links.ts";
 import { imagePathsInLine, readPreview } from "./input-enhancements.ts";
 import { commitImageCursor } from "./image-placement.ts";
+import { LruCache } from "./lru-cache.ts";
 
 const parser = new Marked();
 export interface AssistantImageSpan { start: number; end: number; path: string }
 
-const spansCache = new Map<string, AssistantImageSpan[]>();
-const placeholdersCache = new Map<string, string>();
 const IMAGE_CACHE_MAX = 800;
+const spansCache = new LruCache<string, AssistantImageSpan[]>(IMAGE_CACHE_MAX);
+const placeholdersCache = new LruCache<string, string>(IMAGE_CACHE_MAX);
 
 export function clearAssistantImageCaches(): void {
   spansCache.clear();
@@ -56,12 +57,7 @@ export function assistantImageSpans(source: string, cwd: string, allowMissing = 
     && !/[*?]/.test(span.path)
     && /^(?:!\[|\/|~\/|\.{1,2}\/|[a-z]:[\\/])/i.test(source.slice(span.start, span.end))))
     .sort((a, b) => a.start - b.start);
-  if (spansCache.size >= IMAGE_CACHE_MAX) {
-    const first = spansCache.keys().next().value;
-    if (first !== undefined) spansCache.delete(first);
-  }
-  spansCache.set(cacheKey, result);
-  return result;
+  return spansCache.set(cacheKey, result);
 }
 
 /** Keep explicit image references compact even after clipboard files have expired. */
@@ -75,12 +71,7 @@ export function imagePlaceholders(source: string, cwd: string): string {
     const span = spans[index];
     out = out.slice(0, span.start) + fileLink(`  #${index + 1}`, span.path, false) + out.slice(span.end);
   }
-  if (placeholdersCache.size >= IMAGE_CACHE_MAX) {
-    const first = placeholdersCache.keys().next().value;
-    if (first !== undefined) placeholdersCache.delete(first);
-  }
-  placeholdersCache.set(cacheKey, out);
-  return out;
+  return placeholdersCache.set(cacheKey, out);
 }
 
 /** Load once outside render, then reuse Pi's Image IDs and complete height rows. */
