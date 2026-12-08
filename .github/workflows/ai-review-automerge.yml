@@ -1,9 +1,10 @@
-# AI 审核使用 Codex CLI 与 CODEX_AUTH_JSON（ChatGPT 登录），参考鹅笔记。
+# AI 审核使用 Codex CLI，经 Tailscale 连接 Mac 上的 Magpie（OpenAI 兼容，100.118.27.43:3425）。
+# 只使用这台 Mac。Magpie 不可达时用中文失败，不回退 ChatGPT，也不使用 VPS Magpie。
 # 审核只读默认分支脚本和 PR diff，不执行 PR 代码，也不 checkout fork。
-# CODEX_AUTH_JSON 只注入同仓库 review / validate，不暴露给 fork PR。
+# Tailscale OIDC（environment release-notes 的 TS_OAUTH_CLIENT_ID / TS_AUDIENCE）只注入同仓库 review / validate，不暴露给 fork PR。
 # 审核 JSON 用 artifact 交给闸门，不用 job output（Actions 会把疑似 secret 的 output 丢掉）。
 # workflow_dispatch 仅验收审核结果，不触发合并、评论或标签。
-# Secret 缺失、审核异常或输出不合法时失败，自动合并仍按原规则拦截。
+# Secret 缺失、Magpie 不可达、审核异常或输出不合法时失败，自动合并仍按原规则拦截。
 # 例外：仓库主人的同仓库 PR 在 safe_to_merge 时，非密钥受保护路径也可 squash 合并，且不要求 bot-automerge。
 
 name: AI review & auto-merge
@@ -52,10 +53,12 @@ jobs:
       github.event.pull_request.draft == false &&
       (github.event.action != 'labeled' || github.event.label.name == 'bot-automerge')
     runs-on: ubuntu-24.04
+    environment: release-notes
     timeout-minutes: 20
     permissions:
       actions: write       # 上传审核 artifact；受限 token 没有这项会在首次运行失败
       contents: read
+      id-token: write      # Tailscale OIDC（TS_AUDIENCE）
       issues: write
       pull-requests: write
     steps:
@@ -64,9 +67,38 @@ jobs:
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
-      - name: Codex review (ChatGPT login)
+      - name: Require Tailscale OIDC secrets
         env:
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+        run: |
+          if [ -z "${TS_OAUTH_CLIENT_ID:-}" ] || [ -z "${TS_AUDIENCE:-}" ]; then
+            echo "缺少 Tailscale OIDC 密钥（environment release-notes 的 TS_OAUTH_CLIENT_ID 与 TS_AUDIENCE）。审核只走 Mac Magpie，不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+            exit 1
+          fi
+      - name: Join Tailscale
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: "tag:ci-release-notes"
+          version: "1.104.4"
+          ping: "100.118.27.43"
+          timeout: "1m"
+          retry: "2"
+          args: "--shields-up"
+      - name: Check Mac Magpie
+        run: |
+          magpie_host=100.118.27.43
+          magpie_port=3425
+          if ! timeout 15 bash -c "echo >/dev/tcp/${magpie_host}/${magpie_port}"; then
+            echo "Mac 上的 Magpie（${magpie_host}:${magpie_port}）不可达，审核失败。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+            exit 1
+          fi
+      - name: Codex review (Mac Magpie)
+        env:
+          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ github.event.pull_request.number }}
@@ -94,10 +126,12 @@ jobs:
     # 手动验收仅生成审核结果；不调用合并闸门、不写评论或标签。
     if: github.event_name == 'workflow_dispatch' && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
     runs-on: ubuntu-24.04
+    environment: release-notes
     timeout-minutes: 20
     permissions:
       actions: write       # 上传验收 artifact
       contents: read
+      id-token: write      # Tailscale OIDC（TS_AUDIENCE）
       pull-requests: read
     steps:
       - name: Checkout trusted review script
@@ -126,9 +160,38 @@ jobs:
           with open(os.environ['GITHUB_OUTPUT'], 'a', encoding='utf-8') as output:
               output.write(f'sha={sha}\n')
           PY
-      - name: Validate Codex review (read-only)
+      - name: Require Tailscale OIDC secrets
         env:
-          CODEX_AUTH_JSON: ${{ secrets.CODEX_AUTH_JSON }}
+          TS_OAUTH_CLIENT_ID: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          TS_AUDIENCE: ${{ secrets.TS_AUDIENCE }}
+        run: |
+          if [ -z "${TS_OAUTH_CLIENT_ID:-}" ] || [ -z "${TS_AUDIENCE:-}" ]; then
+            echo "缺少 Tailscale OIDC 密钥（environment release-notes 的 TS_OAUTH_CLIENT_ID 与 TS_AUDIENCE）。审核只走 Mac Magpie，不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+            exit 1
+          fi
+      - name: Join Tailscale
+        continue-on-error: true
+        uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c
+        with:
+          oauth-client-id: ${{ secrets.TS_OAUTH_CLIENT_ID }}
+          audience: ${{ secrets.TS_AUDIENCE }}
+          tags: "tag:ci-release-notes"
+          version: "1.104.4"
+          ping: "100.118.27.43"
+          timeout: "1m"
+          retry: "2"
+          args: "--shields-up"
+      - name: Check Mac Magpie
+        run: |
+          magpie_host=100.118.27.43
+          magpie_port=3425
+          if ! timeout 15 bash -c "echo >/dev/tcp/${magpie_host}/${magpie_port}"; then
+            echo "Mac 上的 Magpie（${magpie_host}:${magpie_port}）不可达，审核失败。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+            exit 1
+          fi
+      - name: Validate Codex review (Mac Magpie, read-only)
+        env:
+          MAGPIE_BASE_URL: http://100.118.27.43:3425/v1
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           REPO: ${{ github.repository }}
           PR: ${{ inputs.pr_number }}

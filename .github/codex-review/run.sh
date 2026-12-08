@@ -1,24 +1,55 @@
 #!/usr/bin/env bash
-# 用仓库 Secret 里的 Codex ChatGPT 登录审核 PR diff。不执行 PR 里的脚本。
+# 用 Mac 上的 Magpie（OpenAI 兼容，经 Tailscale）审核 PR diff。不执行 PR 里的脚本。
+# 只接受 http://100.118.27.43:3425/v1。不可达就失败，不回退 ChatGPT，也不使用 VPS Magpie。
+# Codex 0.159.2，Authorization: Bearer magpie。先用 group/grok，失败再用 r/codex/gpt-6.2-sol。
 set -euo pipefail
 
-if [ -z "${CODEX_AUTH_JSON:-}" ]; then
-  echo "缺少 CODEX_AUTH_JSON" >&2
+magpie_host=100.118.27.43
+magpie_port=3425
+magpie_base_url="http://${magpie_host}:${magpie_port}/v1"
+
+if [ -z "${MAGPIE_BASE_URL:-}" ]; then
+  echo "缺少 MAGPIE_BASE_URL。审核只使用 Mac Magpie（${magpie_base_url}），不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+  exit 1
+fi
+if [ "$MAGPIE_BASE_URL" != "$magpie_base_url" ]; then
+  echo "MAGPIE_BASE_URL 必须是 Mac Magpie（${magpie_base_url}）。已拒绝其他地址，不会使用 VPS 上的 Magpie，也不会回退到 ChatGPT。" >&2
+  exit 1
+fi
+if ! timeout 15 bash -c "echo >/dev/tcp/${magpie_host}/${magpie_port}"; then
+  echo "Mac 上的 Magpie（${magpie_host}:${magpie_port}）不可达，审核失败。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
   exit 1
 fi
 
 review_codex_home="${RUNNER_TEMP}/codex-home"
 trap 'rm -rf "$review_codex_home"' EXIT
 mkdir -p "$review_codex_home"
-printf '%s' "$CODEX_AUTH_JSON" > "$review_codex_home/auth.json"
-chmod 600 "$review_codex_home/auth.json"
-unset CODEX_AUTH_JSON
-cat > "$review_codex_home/config.toml" <<'CFG'
+
+write_magpie_config() {
+  local model="$1"
+  case "$model" in
+    group/grok|r/codex/gpt-6.2-sol) ;;
+    *)
+      echo "模型不在 Mac Magpie 允许列表：${model}" >&2
+      exit 1
+      ;;
+  esac
+  cat > "$review_codex_home/config.toml" <<CFG
 approval_policy = "never"
 sandbox_mode = "read-only"
-model = "gpt-6.1-sol"
+model_provider = "magpie"
+model = "${model}"
 model_reasoning_effort = "medium"
+
+[model_providers.magpie]
+name = "Magpie"
+base_url = "${magpie_base_url}"
+experimental_bearer_token = "magpie"
+wire_api = "responses"
+requires_openai_auth = false
 CFG
+  chmod 600 "$review_codex_home/config.toml"
+}
 
 npm install -g @openai/codex@0.159.2 >&2
 
@@ -80,27 +111,10 @@ if [ -n "$stdout_path" ] && [ "$stdout_path" = "$raw_path" ]; then
   echo "Codex 原始结果与标准输出指向同一文件，已拒绝写入。" >&2
   exit 1
 fi
-codex_log="${RUNNER_TEMP}/codex-exec.log"
-set +e
-env -u GH_TOKEN -u GITHUB_TOKEN -u CODEX_AUTH_JSON CODEX_HOME="$review_codex_home" codex exec \
-  --ephemeral \
-  --disable shell_tool \
-  --skip-git-repo-check \
-  -s read-only \
-  --output-schema .github/codex-review/schema.json \
-  -o "$raw" \
-  - < "$prompt_file" >"$codex_log" 2>&1
-codex_status=$?
-set -e
-if [ "$codex_status" -ne 0 ]; then
-  codex_bytes=$(wc -c < "$codex_log" | tr -d ' ')
-  echo "codex exec 失败（exit ${codex_status}），输出 ${codex_bytes} 字节，未写入日志" >&2
-  exit 1
-fi
-rm -f "$codex_log"
 
 script_dir=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
-python3 - "$raw" "$script_dir" <<'PARSE'
+parse_verdict() {
+  python3 - "$raw" "$script_dir" <<'PARSE'
 import json, sys
 sys.path.insert(0, sys.argv[2])
 from review_json import load_last_verdict
@@ -125,3 +139,34 @@ if not isinstance(issues, list) or len(issues) > 3 or any(
 json.dump(data, sys.stdout, ensure_ascii=False)
 print()
 PARSE
+}
+
+codex_log="${RUNNER_TEMP}/codex-exec.log"
+for model in group/grok r/codex/gpt-6.2-sol; do
+  write_magpie_config "$model"
+  rm -f "$raw"
+  set +e
+  env -u GH_TOKEN -u GITHUB_TOKEN -u CODEX_AUTH_JSON CODEX_HOME="$review_codex_home" codex exec \
+    --ephemeral \
+    --disable shell_tool \
+    --skip-git-repo-check \
+    -s read-only \
+    --output-schema .github/codex-review/schema.json \
+    -o "$raw" \
+    - < "$prompt_file" >"$codex_log" 2>&1
+  codex_status=$?
+  set -e
+  codex_bytes=$(wc -c < "$codex_log" | tr -d ' ')
+  rm -f "$codex_log"
+  if [ "$codex_status" -ne 0 ]; then
+    echo "Mac Magpie 模型 ${model} 审核失败（exit ${codex_status}），输出 ${codex_bytes} 字节，未写入日志。" >&2
+    continue
+  fi
+  if parse_verdict; then
+    exit 0
+  fi
+  echo "Mac Magpie 模型 ${model} 的审核结果不合法。" >&2
+done
+
+echo "Mac Magpie 上的 group/grok 与 r/codex/gpt-6.2-sol 都没有完成审核。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+exit 1
