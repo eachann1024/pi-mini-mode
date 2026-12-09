@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # 用 Mac 上的 Magpie（OpenAI 兼容，经 Tailscale）审核 PR diff。不执行 PR 里的脚本。
 # 只接受 Tailscale CGNAT 内网地址。不可达就失败，不回退 ChatGPT，也不使用 VPS Magpie。
-# Codex 0.159.2，Authorization: Bearer magpie。先用 group/low，失败再用 r/codex/gpt-6.2-sol。
+# Codex 0.159.2，Authorization: Bearer magpie。只用 group/low。
 set -euo pipefail
 
 parsed="$(python3 - "${MAGPIE_BASE_URL:-}" <<'PY'
@@ -35,7 +35,7 @@ mkdir -p "$review_codex_home"
 write_magpie_config() {
   local model="$1"
   case "$model" in
-    group/low|group/grok|r/codex/gpt-6.2-sol) ;;
+    group/low) ;;
     *)
       echo "模型不在 Mac Magpie 允许列表：${model}" >&2
       exit 1
@@ -149,7 +149,7 @@ PARSE
 }
 
 codex_log="${RUNNER_TEMP}/codex-exec.log"
-for model in group/low r/codex/gpt-6.2-sol; do
+for model in group/low; do
   write_magpie_config "$model"
   rm -f "$raw"
   set +e
@@ -175,5 +175,5 @@ for model in group/low r/codex/gpt-6.2-sol; do
   echo "Mac Magpie 模型 ${model} 的审核结果不合法。" >&2
 done
 
-echo "Magpie 上的 group/low 与 r/codex/gpt-6.2-sol 都没有完成审核。不会回退到 ChatGPT，也不走公网 Magpie。" >&2
+echo "Magpie 上的 group/low 没有完成审核。不会回退到 ChatGPT，也不走公网 Magpie。" >&2
 exit 1
