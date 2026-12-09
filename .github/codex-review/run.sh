@@ -1,23 +1,30 @@
 #!/usr/bin/env bash
 # 用 Mac 上的 Magpie（OpenAI 兼容，经 Tailscale）审核 PR diff。不执行 PR 里的脚本。
-# 只接受 http://100.118.27.43:3425/v1。不可达就失败，不回退 ChatGPT，也不使用 VPS Magpie。
+# 只接受 Tailscale CGNAT 内网地址。不可达就失败，不回退 ChatGPT，也不使用 VPS Magpie。
 # Codex 0.159.2，Authorization: Bearer magpie。先用 group/grok，失败再用 r/codex/gpt-6.2-sol。
 set -euo pipefail
 
-magpie_host=100.118.27.43
-magpie_port=3425
-magpie_base_url="http://${magpie_host}:${magpie_port}/v1"
-
-if [ -z "${MAGPIE_BASE_URL:-}" ]; then
-  echo "缺少 MAGPIE_BASE_URL。审核只使用 Mac Magpie（${magpie_base_url}），不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+parsed="$(python3 - "${MAGPIE_BASE_URL:-}" <<'PY'
+import ipaddress, sys
+from urllib.parse import urlparse
+raw = (sys.argv[1] or "").strip().rstrip("/")
+u = urlparse(raw)
+if u.scheme != "http" or not u.hostname or not u.port or u.username or u.password or u.query or u.fragment:
+    raise SystemExit(1)
+if u.path not in ("", "/v1"):
+    raise SystemExit(1)
+ip = ipaddress.ip_address(u.hostname)
+if ip not in ipaddress.ip_network("100.64.0.0/10"):
+    raise SystemExit(1)
+print(f"{u.hostname} {u.port} http://{u.hostname}:{u.port}/v1")
+PY
+)" || {
+  echo "MAGPIE_BASE_URL 必须是合法的 Tailscale 内网 Mac Magpie 地址。已拒绝其他地址，不会使用 VPS 上的 Magpie，也不会回退到 ChatGPT。" >&2
   exit 1
-fi
-if [ "$MAGPIE_BASE_URL" != "$magpie_base_url" ]; then
-  echo "MAGPIE_BASE_URL 必须是 Mac Magpie（${magpie_base_url}）。已拒绝其他地址，不会使用 VPS 上的 Magpie，也不会回退到 ChatGPT。" >&2
-  exit 1
-fi
-if ! timeout 15 bash -c "echo >/dev/tcp/${magpie_host}/${magpie_port}"; then
-  echo "Mac 上的 Magpie（${magpie_host}:${magpie_port}）不可达，审核失败。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
+}
+read -r magpie_host magpie_port magpie_base_url <<< "$parsed"
+if ! timeout 15 bash -c 'echo >/dev/tcp/"$1"/"$2"' _ "$magpie_host" "$magpie_port" 2>/dev/null; then
+  echo "Mac 上的 Magpie 不可达，审核失败。不会回退到 ChatGPT，也不使用 VPS 上的 Magpie。" >&2
   exit 1
 fi
 
