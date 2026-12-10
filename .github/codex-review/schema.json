@@ -1,7 +1,7 @@
 {
   "type": "object",
   "additionalProperties": false,
-  "required": ["merge_recommendation", "risk_level", "security_concerns", "key_issues_to_review"],
+  "required": ["merge_recommendation", "risk_level", "security_concerns", "key_issues_to_review", "review_limitations"],
   "properties": {
     "merge_recommendation": {
       "type": "string",
@@ -9,6 +9,7 @@
     },
     "risk_level": { "type": "string", "enum": ["low", "medium", "high"] },
     "security_concerns": { "type": "string" },
+    "review_limitations": { "type": "string" },
     "key_issues_to_review": {
       "type": "array",
       "maxItems": 3,

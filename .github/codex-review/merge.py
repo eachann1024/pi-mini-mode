@@ -205,6 +205,9 @@ def main():
             + enum_field(review, "risk_level", {"low", "medium", "high"})
             + f"\n- key_issues={issue_count}\n"
         )
+        limitations = review.get("review_limitations") if isinstance(review, dict) else None
+        if isinstance(limitations, str) and limitations.strip():
+            summary += f"- review_limitations={short(limitations, 300)}\n"
     write_summary(env, summary)
 
     def block_merge(reasons):
@@ -257,15 +260,10 @@ def main():
         reasons.append("没有拿到 AI 审核的结构化结果")
     else:
         risk = str(review.get("risk_level", "")).strip().lower()
-        # Actions 把 PR-Agent YAML 里的 No 编进 JSON 时会变成布尔 false，不能当安全疑虑。
-        security_raw = review.get("security_concerns", None)
-        if isinstance(security_raw, bool):
-            security_text = "true" if security_raw else "false"
-            security_clear = not security_raw
-        else:
-            security_text = str(security_raw or "").strip()
-            lowered = security_text.lower()
-            security_clear = lowered.startswith("no") or lowered in {"false", "none", "null"}
+        # run.sh 已按 schema 校验：security_concerns 是字符串，无疑虑时为 "false"。
+        security_raw = review.get("security_concerns")
+        security_text = security_raw.strip() if isinstance(security_raw, str) else ""
+        security_clear = security_text.lower() == "false"
         ok_recommendations = {"safe_to_merge"} | (
             {"merge_with_caution"} if env.get("ALLOW_CAUTION") == "true" else set()
         )
@@ -274,7 +272,7 @@ def main():
             reasons.append(f"合并建议不是 {allowed}")
         if risk not in {"low", "medium"}:
             reasons.append("风险等级不是 low 或 medium")
-        if security_raw is None or (not isinstance(security_raw, bool) and not security_text):
+        if not security_text:
             reasons.append("安全审查字段缺失")
         elif not security_clear:
             reasons.append("存在安全疑虑")

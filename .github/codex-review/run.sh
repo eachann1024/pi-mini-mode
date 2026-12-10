@@ -90,7 +90,7 @@ diff_file="${RUNNER_TEMP}/pr.diff"
 gh pr diff "$PR" -R "$REPO" > "$diff_file"
 bytes=$(wc -c < "$diff_file" | tr -d ' ')
 truncated=0
-limit=120000
+limit=450000
 if [ "$bytes" -gt "$limit" ]; then
   truncated=1
   head -c "$limit" "$diff_file" > "${diff_file}.cut"
@@ -110,6 +110,7 @@ key_issues_to_review 最多 3 条。
 - 只有风格、命名、可读性或正常配置调整且无实际缺陷：safe_to_merge，且此时 key_issues_to_review 必须设为空数组 []（不要把“无问题”或正常改动描述放进 key_issues_to_review）。
 - 不要因为没有测试降低结论。不确定时选更保守的结论。
 - diff 被截断时必须 merge_with_caution，并在 issues 里说明没看完。
+- review_limitations：diff 看不清、上下文缺失或环境异常时用一句话说明，此时不要选 safe_to_merge；没有限制时设为空字符串。
 
 仓库：${REPO}
 PR：${PR}
@@ -137,12 +138,15 @@ if [ ! -s "$out" ]; then
 fi
 
 python3 - "$out" <<'PARSE'
-import json, sys
+import json, os, sys
 raw = open(sys.argv[1], encoding="utf-8").read().strip()
 data = json.loads(raw)
 needed = {"merge_recommendation", "risk_level", "security_concerns", "key_issues_to_review"}
-if not isinstance(data, dict) or set(data) != needed:
+if not isinstance(data, dict) or set(data) not in (needed, needed | {"review_limitations"}):
     raise SystemExit("审核结果字段不合法")
+limitations = data.get("review_limitations", "")
+if not isinstance(limitations, str):
+    raise SystemExit("审核限制字段不合法")
 if data["merge_recommendation"] not in {"safe_to_merge", "merge_with_caution", "changes_required"}:
     raise SystemExit("审核建议不合法")
 if data["risk_level"] not in {"low", "medium", "high"} or not isinstance(data["security_concerns"], str):
@@ -154,6 +158,11 @@ if not isinstance(issues, list) or len(issues) > 3 or any(
     for issue in issues
 ):
     raise SystemExit("审核问题字段不合法")
+summary = os.environ.get("GITHUB_STEP_SUMMARY")
+if summary and limitations.strip():
+    note = " ".join(limitations.split())[:300]
+    with open(summary, "a", encoding="utf-8") as handle:
+        handle.write(f"## AI 审核限制\n\n{note}\n")
 json.dump(data, sys.stdout, ensure_ascii=False)
 print()
 PARSE
